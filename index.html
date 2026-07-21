@@ -377,6 +377,7 @@ h1.main{font-weight:700;font-size:25px;line-height:1.2;color:#fff;margin:0 0 2px
       <button type="button" class="freq-opt" data-freq="xweek"   onclick="setMFreq('xweek')"  >🔢 N veces/semana</button>
       <button type="button" class="freq-opt" data-freq="days"    onclick="setMFreq('days')"   >📆 Días específicos</button>
       <button type="button" class="freq-opt" data-freq="weekly"  onclick="setMFreq('weekly')" >📋 Una vez semanal</button>
+      <button type="button" class="freq-opt" data-freq="biweek"  onclick="setMFreq('biweek')" style="grid-column:1/-1">🗓️ Quincenal (cada 2 semanas)</button>
     </div>
 
     <!-- N times per week -->
@@ -438,7 +439,7 @@ const DH=[
   {id:"c1778024506886", label:"Sueño",                                        cat:"am",      weekly:false},
   {id:"estr-am",        label:"Estiramientos",                                cat:"am",      weekly:false},
   {id:"di-am",          label:"Cepillar dientes",                             cat:"am",      weekly:false},
-  {id:"resp-am",        label:"Respiraciones",                                cat:"am",      weekly:false},
+  {id:"resp-am",        label:"Respiraciones",                                cat:"am",      weekly:false,auto:"breathe"},
   {id:"agenda-am",      label:"Agenda diaria",                                cat:"am",      weekly:false},
   {id:"descong",        label:"Descongelar proteína",                         cat:"am",      weekly:false},
   {id:"rost-am",        label:"Limpieza rostro AM",                           cat:"am",      weekly:false},
@@ -450,8 +451,9 @@ const DH=[
   {id:"c1780434366602", label:"Sutra del día",                                cat:"midday",  weekly:false,freq:"daily"},
   {id:"c1781802869026", label:"Visualizar 1-2 videos de desarrollo personal", cat:"midday",  weekly:false,freq:"daily"},
   {id:"cocinar",        label:"Cocinar almuerzo",                             cat:"midday",  weekly:false},
+  {id:"reg-com",        label:"Registrar comidas",                            cat:"midday",  weekly:false,auto:"meals"},
   {id:"proyectos",      label:"Avance en Proyectos Personales",               cat:"midday",  weekly:false},
-  {id:"estud",          label:"Sesión de Estudio (20 min)",                   cat:"academic",weekly:false},
+  {id:"estud",          label:"Sesión de Estudio (20 min)",                   cat:"academic",weekly:false,auto:"study"},
   {id:"papel",          label:"Pensar en papel",                              cat:"academic",weekly:false},
   {id:"ld",             label:"Lectura Disciplina",                           cat:"academic",weekly:false},
   {id:"lp",             label:"Lectura Psicología",                           cat:"academic",weekly:false},
@@ -461,8 +463,8 @@ const DH=[
   {id:"c1781802883850", label:"Visualizar 1-2 videos académicos",             cat:"academic",weekly:false,freq:"daily"},
   {id:"caso-clin",      label:"Resolver una pregunta (caso clínico)",         cat:"academic",weekly:false},
   {id:"est-cards",      label:"Estudiar tarjetas",                            cat:"academic",weekly:false,auto:"cards"},
-  {id:"c1780371787867", label:"Sesión de entrenamiento",                      cat:"physical",weekly:false,freq:"daily"},
-  {id:"c1777160474363", label:"6.000 pasos",                                  cat:"physical",weekly:false,freq:"daily"},
+  {id:"c1780371787867", label:"Sesión de entrenamiento",                      cat:"physical",weekly:false,freq:"daily",auto:"workout"},
+  {id:"c1777160474363", label:"8.000 pasos",                                  cat:"physical",weekly:false,freq:"daily"},
   {id:"flex",           label:"10 Flexiones o Sentadillas",                   cat:"physical",weekly:false},
   {id:"c1781820864137", label:"Tomar batido de proteína",                     cat:"physical",weekly:false,freq:"daily"},
   {id:"creatina",       label:"Tomar creatina",                               cat:"physical",weekly:false,freq:"daily"},
@@ -693,6 +695,46 @@ function shouldShowWeeklyReview(){
 
   if(changed){S.habits=H;sl("ht_habits",S.habits);}
   sl("ht_mig_v5",true);
+})();
+
+/* ── MIGRACIÓN v6: auto-marcado + quincenales + pasos ────────────────────── */
+(function migrateHabitsV6(){
+  if(gl("ht_mig_v6",false)) return;
+  const H=S.habits;
+  const find=(frag)=>H.find(h=>(h.label||"").toLowerCase().includes(frag.toLowerCase()));
+  const mkId=()=>"c"+Date.now()+Math.floor(Math.random()*1000);
+  let changed=false;
+
+  // a) Etiquetas de auto-marcado
+  const links=[["respiraciones","breathe"],["sesión de estudio","study"],
+               ["sesión de entrenamiento","workout"],["estudiar tarjetas","cards"],
+               ["registrar comidas","meals"]];
+  links.forEach(([frag,kind])=>{
+    const h=find(frag);
+    if(h&&h.auto!==kind){h.auto=kind;changed=true;}
+  });
+
+  // b) Crear "Registrar comidas" si no existe
+  if(!find("registrar comidas")){
+    const ref=find("cocinar almuerzo")||find("beber");
+    const nh={id:mkId(),label:"Registrar comidas",cat:"midday",weekly:false,auto:"meals"};
+    if(ref) H.splice(H.indexOf(ref)+1,0,nh); else H.push(nh);
+    changed=true;
+  }
+
+  // c) Quincenales: fuente de agua y CPAP
+  ["fuente de agua","cpap"].forEach(frag=>{
+    H.filter(h=>/lavar/i.test(h.label||"")&&(h.label||"").toLowerCase().includes(frag)).forEach(h=>{
+      h.freq="biweek";h.weekly=true;h.cat="weekly";changed=true;
+    });
+  });
+
+  // d) 6.000 → 8.000 pasos
+  const pasos=H.find(h=>/pasos/i.test(h.label||""));
+  if(pasos&&!/8\.?000/.test(pasos.label)){pasos.label="8.000 pasos";changed=true;}
+
+  if(changed){S.habits=H;sl("ht_habits",S.habits);}
+  sl("ht_mig_v6",true);
 })();
 
 /* ── STREAK ──────────────────────────────────────────────────────────────── */
@@ -1132,7 +1174,7 @@ function rToday(vc){
           ${h2.auto&&!S.em?`<span class="freq-tag" style="background:rgba(52,211,153,.12);color:#34d399" title="Se marca automáticamente al estudiar tarjetas">⚡ auto</span>`:""}
           ${isCore&&!S.em?`<span class="coretag">🎯</span>`:""}
           ${wt>1&&!S.em?`<span class="wtag">×${wt}</span>`:""}
-          ${!S.em&&cat==="weekly"?`<span class="freq-tag" style="background:${ch?"rgba(52,211,153,0.15)":"rgba(99,102,241,0.12)"};color:${ch?"#34d399":"#818cf8"}">${ch?"✓ esta semana":"semanal"}</span>`:(!S.em&&freqLabel(h2)&&h2.freq!=="xweek"?`<span class="freq-tag" style="background:rgba(99,102,241,0.12);color:#818cf8">${freqLabel(h2)}</span>`:"")}
+          ${!S.em&&cat==="weekly"?`<span class="freq-tag" style="background:${ch?"rgba(52,211,153,0.15)":(h2.freq==="biweek"?"rgba(236,72,153,0.12)":"rgba(99,102,241,0.12)")};color:${ch?"#34d399":(h2.freq==="biweek"?"#ec4899":"#818cf8")}">${ch?(h2.freq==="biweek"?"✓ esta quincena":"✓ esta semana"):(h2.freq==="biweek"?"quincenal":"semanal")}</span>`:(!S.em&&freqLabel(h2)&&h2.freq!=="xweek"?`<span class="freq-tag" style="background:rgba(99,102,241,0.12);color:#818cf8">${freqLabel(h2)}</span>`:"")}
           ${!S.em&&h2.freq==="xweek"?(() => {
             const p=xweekProgress(h2,calWeekDates(dk));
             const pctDone=p.target>0?p.done/p.target:0;
@@ -1301,20 +1343,132 @@ function srsBadgeClass(card){
   const diff=Math.ceil((new Date(card.nextReview+"T12:00:00")-new Date())/86400000);
   if(diff<=0)return"srs-due";if(diff<=2)return"srs-soon";if((card.interval||1)>=90)return"srs-master";return"srs-ok";
 }
-function autoMarkCards(){
-  // Marca automáticamente el hábito con auto:"cards" al revisar una tarjeta
-  const hab=S.habits.find(h=>h.auto==="cards");
-  if(!hab) return;
+function autoMark(kind,fallbackId){
+  // Marca automáticamente el hábito etiquetado con auto:<kind>
+  let hab=S.habits.find(h=>h.auto===kind);
+  if(!hab&&fallbackId) hab=S.habits.find(h=>h.id===fallbackId);
+  if(!hab) return false;
   const dk=tk();
   if(!S.logs[dk]) S.logs[dk]={};
   if(!S.logs[dk][hab.id]){
     S.logs[dk][hab.id]=true;
     sl("ht_logs",S.logs);
+    try{if(S.view==="today"){uHdr();rNav();}}catch(e){}
+    return true;
   }
+  return false;
+}
+function autoMarkCards(){return autoMark("cards");}
+/* ── TAXONOMÍA DE ETIQUETAS ───────────────────────────────────────────────
+   Eje 1 (área): dominio del conocimiento — médico o no médico
+   Eje 2 (tipo): naturaleza cognitiva de lo que se recupera             */
+const TAG_AREAS=[
+  // Médicas
+  "Cardiología","Neumología","Neurología","Gastroenterología","Nefrología",
+  "Endocrinología","Infectología","Hematología","Reumatología","Dermatología",
+  "Gineco-obstetricia","Pediatría","Cirugía","Urgencias","Psiquiatría",
+  "Medicina interna","Farmacología clínica","Salud pública",
+  // No médicas
+  "Psicología","Filosofía","Cultura general","Historia","Ciencia",
+  "Idiomas","Finanzas","Tecnología","Desarrollo personal","Otros"
+];
+const TAG_TIPOS=[
+  "Diagnóstico","Tratamiento","Farmacología","Fisiopatología",
+  "Criterios/Valores","Procedimiento","Concepto","Definición",
+  "Dato/Hecho","Aplicación"
+];
+const AREA_COLORS={
+  "Cardiología":"#ef4444","Neumología":"#38bdf8","Neurología":"#a78bfa",
+  "Gastroenterología":"#f59e0b","Nefrología":"#06b6d4","Endocrinología":"#ec4899",
+  "Infectología":"#22c55e","Hematología":"#dc2626","Reumatología":"#f97316",
+  "Dermatología":"#fbbf24","Gineco-obstetricia":"#e879f9","Pediatría":"#34d399",
+  "Cirugía":"#64748b","Urgencias":"#f43f5e","Psiquiatría":"#8b5cf6",
+  "Medicina interna":"#6366f1","Farmacología clínica":"#14b8a6","Salud pública":"#84cc16",
+  "Psicología":"#c084fc","Filosofía":"#94a3b8","Cultura general":"#fb923c",
+  "Historia":"#a3a3a3","Ciencia":"#2dd4bf","Idiomas":"#facc15",
+  "Finanzas":"#4ade80","Tecnología":"#60a5fa","Desarrollo personal":"#f472b6","Otros":"#475569"
+};
+function areaColor(a){return AREA_COLORS[a]||"#475569";}
+const AREAS_LIST=TAG_AREAS.join(", ");
+const TIPOS_LIST=TAG_TIPOS.join(", ");
+const LEECH_THRESHOLD=5;
+function isLeech(c){return (c.lapses||0)>=LEECH_THRESHOLD&&!c.suspended;}
+function cardArea(c){return (c.tags&&c.tags.area)||null;}
+function cardTipo(c){return (c.tags&&c.tags.tipo)||null;}
+
+function interleaveShuffle(cards){
+  /* Barajado que maximiza la distancia entre tarjetas de la misma área.
+     Round-robin sobre grupos ordenados por tamaño descendente: garantiza
+     que dos tarjetas del mismo tema casi nunca queden consecutivas.      */
+  if(cards.length<3) return cards;
+  const groups={};
+  cards.forEach(c=>{const k=cardArea(c)||"_sin";(groups[k]=groups[k]||[]).push(c);});
+  const keys=Object.keys(groups);
+  if(keys.length<2) return cards;
+  // Barajar dentro de cada grupo (Fisher-Yates)
+  keys.forEach(k=>{const a=groups[k];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}});
+  const out=[];
+  while(out.length<cards.length){
+    // En cada vuelta, tomar del grupo con más pendientes (evita colas del mismo tema al final)
+    keys.sort((a,b)=>groups[b].length-groups[a].length);
+    let placed=false;
+    for(const k of keys){
+      if(!groups[k].length) continue;
+      const last=out[out.length-1];
+      if(last&&(cardArea(last)||"_sin")===k&&keys.some(k2=>k2!==k&&groups[k2].length)) continue;
+      out.push(groups[k].shift());placed=true;break;
+    }
+    if(!placed){keys.forEach(k=>{while(groups[k].length)out.push(groups[k].shift());});}
+  }
+  return out;
 }
 function pendingFC(){
   const today=tk();
-  return S.fcards.filter(c=>!c.nextReview||c.nextReview<=today);
+  let due=S.fcards.filter(c=>(!c.nextReview||c.nextReview<=today)&&!c.suspended);
+  // Filtro de remediación puntual (modo excepción)
+  if(FCT.filterArea) due=due.filter(c=>cardArea(c)===FCT.filterArea);
+  if(FCT.filterTipo) due=due.filter(c=>cardTipo(c)===FCT.filterTipo);
+  // Orden intercalado — solo se recalcula al iniciar sesión, no en cada render
+  if(!FCT.order||FCT.orderStamp!==today+"|"+due.length+"|"+(FCT.filterArea||"")+(FCT.filterTipo||"")){
+    FCT.order=interleaveShuffle(due).map(c=>c.id);
+    FCT.orderStamp=today+"|"+due.length+"|"+(FCT.filterArea||"")+(FCT.filterTipo||"");
+  }
+  const pos={};FCT.order.forEach((id,i)=>pos[id]=i);
+  return due.sort((a,b)=>(pos[a.id]??999)-(pos[b.id]??999));
+}
+function tagStats(){
+  /* Retención y EF promedio por área y por tipo */
+  const mk=()=>({n:0,ef:0,lapses:0,reviews:0,ok:0,leeches:0});
+  const byArea={},byTipo={};
+  S.fcards.forEach(c=>{
+    const h=(c.history||[]);
+    const add=(bag,k)=>{
+      if(!k) return;
+      const b=(bag[k]=bag[k]||mk());
+      b.n++;b.ef+=(c.ef||2.5);b.lapses+=(c.lapses||0);
+      if(isLeech(c))b.leeches++;
+      h.forEach(x=>{b.reviews++;if(x.result!=="again")b.ok++;});
+    };
+    add(byArea,cardArea(c));add(byTipo,cardTipo(c));
+  });
+  const fin=bag=>Object.entries(bag).map(([k,v])=>({
+    key:k,n:v.n,ef:v.n?Math.round(v.ef/v.n*100)/100:0,
+    ret:v.reviews?Math.round(v.ok/v.reviews*100):null,
+    reviews:v.reviews,leeches:v.leeches
+  })).sort((a,b)=>b.n-a.n);
+  return {areas:fin(byArea),tipos:fin(byTipo)};
+}
+function suspendCard(id){
+  const c=S.fcards.find(x=>x.id===id);if(!c)return;
+  c.suspended=!c.suspended;
+  sl("ht_fc",S.fcards);FCT.order=null;render();rNav();
+}
+function resetLeech(id){
+  const c=S.fcards.find(x=>x.id===id);if(!c)return;
+  if(!confirm("Reiniciar esta tarjeta?\n\nSe conserva el texto pero vuelve a fase de aprendizaje con contador de fallos en cero. Útil tras reformularla."))return;
+  c.lapses=0;c.ef=SM2.EF_INIT;c.phase="learn";c.learnStep=0;c.interval=1;
+  c.nextReview=tk();c.suspended=false;
+  sl("ht_fc",S.fcards);FCT.order=null;render();rNav();
 }
 function addFC(text,createdDate){
   const id="fc"+Date.now();
@@ -1325,10 +1479,11 @@ function addFC(text,createdDate){
   sl("ht_fc",S.fcards);
   generateCardAI(id); // async AI generation
 }
-function addFCDirect(front,back,srcText,createdDate){
+function addFCDirect(front,back,srcText,createdDate,tags){
   // Crea tarjeta ya generada (usada por el generador múltiple)
   const id="fc"+Date.now()+Math.floor(Math.random()*1000);
   S.fcards.push({id,text:srcText||front,created:createdDate,front,back,generating:false,
+    tags:tags||null,
     interval:1,ef:SM2.EF_INIT,phase:"learn",learnStep:0,reps:0,lapses:0,
     nextReview:addDays(createdDate,1),history:[]});
   sl("ht_fc",S.fcards);
@@ -1405,8 +1560,12 @@ PRINCIPIOS OBLIGATORIOS:
 Aprendizaje registrado:
 "${card.text}"
 
+ETIQUETADO OBLIGATORIO:
+· "area": exactamente UNO de → Cardiología, Neumología, Neurología, Gastroenterología, Nefrología, Endocrinología, Infectología, Hematología, Reumatología, Dermatología, Gineco-obstetricia, Pediatría, Cirugía, Urgencias, Psiquiatría, Medicina interna, Farmacología clínica, Salud pública, Psicología, Filosofía, Cultura general, Historia, Ciencia, Idiomas, Finanzas, Tecnología, Desarrollo personal, Otros
+· "tipo": exactamente UNO de → Diagnóstico, Tratamiento, Farmacología, Fisiopatología, Criterios/Valores, Procedimiento, Concepto, Definición, Dato/Hecho, Aplicación
+
 Responde ÚNICAMENTE con JSON válido, sin markdown ni preámbulo:
-{"front":"pregunta que active recuperación esforzada pero alcanzable","back":"respuesta precisa con el porqué clave. Máximo 3 líneas."}`;
+{"front":"pregunta que active recuperación esforzada pero alcanzable","back":"respuesta precisa con el porqué clave. Máximo 3 líneas.","area":"...","tipo":"..."}`;
   try{
     const res=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-6",max_tokens:300,messages:[{role:"user",content:pr}]})});
     const data=await res.json();
@@ -1415,6 +1574,7 @@ Responde ÚNICAMENTE con JSON válido, sin markdown ni preámbulo:
     const parsed=JSON.parse(clean);
     card.front=parsed.front||card.text;
     card.back=parsed.back||"Revisa el aprendizaje original.";
+    if(parsed.area||parsed.tipo) card.tags={area:parsed.area||null,tipo:parsed.tipo||null};
   }catch(e){
     card.front=card.text;
     card.back="(Genera la respuesta manualmente — edita la tarjeta)";
@@ -1424,7 +1584,42 @@ Responde ÚNICAMENTE con JSON válido, sin markdown ni preámbulo:
   rNav();
   if(S.view==="cards"||S.view==="today")render();
 }
-const FCGEN={busy:false,preview:null,src:""};
+const FCGEN={busy:false,preview:null,src:"",retag:null};
+async function retagAllCards(){
+  const pend=S.fcards.filter(c=>!c.tags||!c.tags.area);
+  if(!pend.length){alert("Todas tus tarjetas ya están etiquetadas.");return;}
+  if(!confirm(`Se etiquetarán ${pend.length} tarjeta(s) con IA.\n\nSe procesan en lotes de 15. Puede tardar un momento.`))return;
+  FCGEN.retag={total:pend.length,done:0};render();
+  const BATCH=15;
+  for(let i=0;i<pend.length;i+=BATCH){
+    const lote=pend.slice(i,i+BATCH);
+    const lista=lote.map((c,j)=>`${j+1}. ${(c.front||c.text||"").slice(0,180)}`).join("\n");
+    const pr=`Clasifica cada tarjeta de estudio en dos ejes. El contenido puede ser médico o de otros dominios (psicología, filosofía, cultura general, finanzas, idiomas...).
+
+· "area": exactamente UNO de → ${AREAS_LIST}
+· "tipo": exactamente UNO de → ${TIPOS_LIST}
+
+Tarjetas:
+${lista}
+
+Responde ÚNICAMENTE con JSON válido, array del mismo tamaño y en el mismo orden, sin markdown:
+[{"n":1,"area":"...","tipo":"..."}]`;
+    try{
+      const res=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-6",max_tokens:2000,messages:[{role:"user",content:pr}]})});
+      const data=await res.json();
+      const raw=data.content?.find(b=>b.type==="text")?.text||"[]";
+      const arr=JSON.parse(raw.replace(/```json|```/g,"").trim());
+      arr.forEach(it=>{
+        const c=lote[(it.n||0)-1];
+        if(c&&(it.area||it.tipo)) c.tags={area:it.area||null,tipo:it.tipo||null};
+      });
+      sl("ht_fc",S.fcards);
+    }catch(e){/* continúa con el siguiente lote */}
+    FCGEN.retag.done=Math.min(pend.length,i+BATCH);render();
+  }
+  FCGEN.retag=null;FCT.order=null;render();
+  try{toast("✓ Etiquetado completado");}catch(e){}
+}
 async function genMultiCards(){
   const txt=document.getElementById("fc-multi-text")?.value?.trim();
   if(!txt){alert("Escribe el aprendizaje o tema del que quieres generar tarjetas");return;}
@@ -1442,13 +1637,19 @@ PRINCIPIOS OBLIGATORIOS:
 4. Evita tarjetas triviales o redundantes entre sí.
 5. Español clínico colombiano, nomenclatura GPC Minsalud cuando aplique.
 
+6. El contenido puede NO ser médico (psicología, filosofía, cultura general, finanzas...). Adapta el estilo al dominio.
+
+ETIQUETADO OBLIGATORIO — asigna a cada tarjeta:
+· "area": exactamente UNO de → Cardiología, Neumología, Neurología, Gastroenterología, Nefrología, Endocrinología, Infectología, Hematología, Reumatología, Dermatología, Gineco-obstetricia, Pediatría, Cirugía, Urgencias, Psiquiatría, Medicina interna, Farmacología clínica, Salud pública, Psicología, Filosofía, Cultura general, Historia, Ciencia, Idiomas, Finanzas, Tecnología, Desarrollo personal, Otros
+· "tipo": exactamente UNO de → Diagnóstico, Tratamiento, Farmacología, Fisiopatología, Criterios/Valores, Procedimiento, Concepto, Definición, Dato/Hecho, Aplicación
+
 Genera entre 2 y 6 tarjetas según la densidad conceptual del texto (no fuerces el número).
 
 Texto del aprendizaje:
 "${txt}"
 
 Responde ÚNICAMENTE con JSON válido, array, sin markdown ni preámbulo:
-[{"front":"pregunta","back":"respuesta precisa, máximo 3 líneas"}]`;
+[{"front":"pregunta","back":"respuesta precisa, máximo 3 líneas","area":"...","tipo":"..."}]`;
   try{
     const res=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-6",max_tokens:1500,messages:[{role:"user",content:pr}]})});
     const data=await res.json();
@@ -1466,7 +1667,8 @@ Responde ÚNICAMENTE con JSON válido, array, sin markdown ni preámbulo:
 function acceptGenCards(){
   if(!FCGEN.preview||!FCGEN.preview.length)return;
   const today=tk();
-  FCGEN.preview.forEach(c=>addFCDirect(c.front,c.back,FCGEN.src,today));
+  FCGEN.preview.forEach(c=>addFCDirect(c.front,c.back,FCGEN.src,today,{area:c.area||null,tipo:c.tipo||null}));
+  FCT.order=null;
   const n=FCGEN.preview.length;
   FCGEN.preview=null;FCGEN.src="";
   const ta=document.getElementById("fc-multi-text");if(ta)ta.value="";
@@ -1855,12 +2057,8 @@ function stopBreath(){
 function breathComplete(){
   if(BST.raf)cancelAnimationFrame(BST.raf);
   bSoundCelebration();
-  // Auto-mark resp-am habit for today
-  const today=tk();
-  if(!S.logs[today])S.logs[today]={};
-  S.logs[today]["resp-am"]=true;
-  sl("ht_logs",S.logs);
-  if(S.view==="today"){uHdr();rNav();}
+  // Auto-marcar hábito de respiraciones
+  autoMark("breathe","resp-am");
   document.getElementById("bsetup").style.display="none";
   document.getElementById("bactive").style.display="none";
   document.getElementById("bdone").style.display="block";
@@ -2402,7 +2600,9 @@ function rStats(vc){
             return `<div style="border:1px solid ${isMastered?"rgba(52,211,153,0.2)":"#1e293b"};border-radius:10px;margin-bottom:6px;overflow:hidden;background:${isMastered?"rgba(52,211,153,0.03)":"transparent"}">
               <div style="display:flex;align-items:center;gap:8px;padding:9px 12px;cursor:pointer" onclick="ARCH.expandedCard=ARCH.expandedCard==='${card.id}'?null:'${card.id}';render()">
                 <div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex-shrink:0">
+                  ${cardArea(card)?`<span style="font-size:9px;background:${areaColor(cardArea(card))}22;color:${areaColor(cardArea(card))};border-radius:99px;padding:2px 7px;font-weight:700;white-space:nowrap">${esc(cardArea(card))}</span>`:""}
                   <div class="srs-badge ${srsBadgeClass(card)}">${srsLabel(card.interval||1)}</div>
+                  ${isLeech(card)?`<span style="font-size:9px;color:#f87171;font-weight:700">🩸 ${card.lapses}</span>`:""}
                   ${card.ef?`<div style="font-size:9px;color:${card.ef>=2.5?"#34d399":card.ef>=2.0?"#818cf8":"#fb923c"};font-weight:700" title="Ease factor — dificultad individual de esta tarjeta">EF ${card.ef.toFixed(2)}</div>`:""}
                 </div>
                 <div style="flex:1;min-width:0;font-size:12px;color:#cbd5e1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(card.text.slice(0,60))}${card.text.length>60?"...":""}</div>
@@ -2503,6 +2703,7 @@ function initModalFreq(habit){
 }
 function freqLabel(h){
   if(!h.freq||h.freq==="daily") return "";
+  if(h.freq==="biweek") return "quincenal";
   if(h.freq==="weekly"||h.weekly) return "semanal";
   if(h.freq==="xweek") return `${h.freqX||3}×/sem`;
   if(h.freq==="days"){const days=h.freqDays||[];const n=["D","L","M","X","J","V","S"];return days.map(d=>n[d]).join(" ");}
@@ -2512,7 +2713,7 @@ function isHabitDueToday(h){
   if(h.weekly) return false; // handled separately
   const f=h.freq||"daily";
   if(f==="daily"||f==="xweek") return true;
-  if(f==="weekly") return false; // use weekly tracker
+  if(f==="weekly"||f==="biweek") return false; // usan el tracker semanal/quincenal
   if(f==="days"){
     const today=new Date().getDay();
     return (h.freqDays||[]).includes(today);
@@ -2569,7 +2770,7 @@ function confAdd(){
   const lbl=document.getElementById("mn").value.trim();if(!lbl)return;
   const eid=document.getElementById("edit-id").value;
   const freq=MF2.freq;
-  const isWeekly=freq==="weekly";
+  const isWeekly=freq==="weekly"||freq==="biweek";
   const cat=isWeekly?"weekly":document.getElementById("mcat").value;
   const extra={freq,weekly:isWeekly};
   if(freq==="xweek") extra.freqX=MF2.xweek;
@@ -2650,7 +2851,7 @@ function streakHistory(){
 
 
 /* ── CARDS TAB STATE & RENDER ──────────────────────────────────── */
-const FCT={view:"review",cardIdx:0,flipped:false,confVal:0,relapse:[],inRelapse:false,relapseIdx:0};
+const FCT={view:"review",cardIdx:0,flipped:false,confVal:0,relapse:[],inRelapse:false,relapseIdx:0,order:null,orderStamp:null,filterArea:null,filterTipo:null,statsTab:"areas"};
 
 function setConf(v){FCT.confVal=v;FCT.flipped=true;render();}
 function flipCard(){/* legacy no-op — confidence required */}
@@ -2666,10 +2867,90 @@ function rCards(vc){
       Por revisar ${due.length>0?`<span style="background:rgba(239,68,68,0.2);color:#f87171;border-radius:99px;padding:1px 6px;font-size:10px;margin-left:4px">${due.length}</span>`:""}
     </button>
     <button class="ctab${FCT.view==="create"?" act":""}" onclick="FCT.view='create';render()">✨ Crear</button>
+    <button class="ctab${FCT.view==="diag"?" act":""}" onclick="FCT.view='diag';render()">📊 Diagnóstico</button>
     <button class="ctab${FCT.view==="all"?" act":""}" onclick="FCT.view='all';render()">
       Todas <span style="color:#64748b;font-size:11px;font-weight:400">${all.length}</span>
     </button>
   </div>`;
+
+  if(FCT.view==="diag"){
+    const st=tagStats();
+    const leeches=S.fcards.filter(isLeech);
+    const susp=S.fcards.filter(c=>c.suspended);
+    const sinTag=S.fcards.filter(c=>!c.tags||!c.tags.area).length;
+    const rows=FCT.statsTab==="areas"?st.areas:st.tipos;
+
+    // Re-etiquetado
+    if(sinTag>0||FCGEN.retag){
+      h+=`<div style="background:rgba(99,102,241,.08);border:1px solid rgba(99,102,241,.25);border-radius:14px;padding:14px;margin-bottom:14px">
+        ${FCGEN.retag?`<div style="font-size:12px;color:#818cf8;font-weight:700;margin-bottom:8px">⟳ Etiquetando… ${FCGEN.retag.done}/${FCGEN.retag.total}</div>
+        <div style="background:#1e293b;border-radius:99px;height:6px;overflow:hidden"><div style="width:${Math.round(FCGEN.retag.done/FCGEN.retag.total*100)}%;height:100%;background:#6366f1;transition:width .4s"></div></div>`
+        :`<div style="font-size:12px;color:#cbd5e1;font-weight:600;margin-bottom:4px">${sinTag} tarjeta${sinTag>1?"s":""} sin etiquetar</div>
+        <div style="font-size:11px;color:#64748b;line-height:1.45;margin-bottom:10px">La IA las clasificará por área y tipo cognitivo para habilitar el diagnóstico.</div>
+        <button onclick="retagAllCards()" style="width:100%;padding:10px;background:#6366f1;border:none;border-radius:10px;color:#fff;font-size:13px;font-weight:700;cursor:pointer">✨ Etiquetar con IA</button>`}
+      </div>`;
+    }
+
+    // Sanguijuelas
+    if(leeches.length){
+      h+=`<div style="background:rgba(239,68,68,.07);border:1px solid rgba(239,68,68,.25);border-radius:14px;padding:14px;margin-bottom:14px">
+        <div style="font-size:12px;font-weight:800;color:#f87171;margin-bottom:3px">🩸 ${leeches.length} tarjeta${leeches.length>1?"s":""} problemática${leeches.length>1?"s":""}</div>
+        <div style="font-size:11px;color:#94a3b8;line-height:1.45;margin-bottom:11px">Has fallado estas ${LEECH_THRESHOLD}+ veces. Repetirlas más no ayuda: el problema suele ser la formulación o un concepto base ausente. Reformúlalas o suspéndelas.</div>`;
+      leeches.slice(0,6).forEach(c=>{
+        h+=`<div style="background:#0f172a;border-radius:10px;padding:10px 12px;margin-bottom:7px">
+          <div style="font-size:12px;color:#e2e8f0;line-height:1.4;margin-bottom:7px">${esc((c.front||c.text||"").slice(0,110))}${(c.front||c.text||"").length>110?"…":""}</div>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+            <span style="font-size:10px;color:#f87171;font-weight:700">${c.lapses} fallos</span>
+            ${cardArea(c)?`<span style="font-size:9px;background:${areaColor(cardArea(c))}22;color:${areaColor(cardArea(c))};border-radius:99px;padding:2px 7px;font-weight:700">${esc(cardArea(c))}</span>`:""}
+            <div style="flex:1"></div>
+            <button onclick="resetLeech('${c.id}')" style="background:#1e293b;border:1px solid #334155;border-radius:7px;color:#94a3b8;font-size:10px;padding:5px 9px;cursor:pointer">Reiniciar</button>
+            <button onclick="suspendCard('${c.id}')" style="background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.3);border-radius:7px;color:#f87171;font-size:10px;padding:5px 9px;cursor:pointer">Suspender</button>
+          </div>
+        </div>`;
+      });
+      if(leeches.length>6) h+=`<div style="font-size:10px;color:#64748b;text-align:center;margin-top:6px">y ${leeches.length-6} más</div>`;
+      h+=`</div>`;
+    }
+
+    // Selector de eje
+    h+=`<div style="display:flex;gap:6px;margin-bottom:12px">
+      <button onclick="FCT.statsTab='areas';render()" style="flex:1;padding:8px;background:${FCT.statsTab==="areas"?"rgba(99,102,241,.15)":"#1e293b"};border:1px solid ${FCT.statsTab==="areas"?"rgba(99,102,241,.5)":"#1e293b"};border-radius:10px;color:${FCT.statsTab==="areas"?"#818cf8":"#64748b"};font-size:12px;font-weight:${FCT.statsTab==="areas"?"700":"400"};cursor:pointer">Por área</button>
+      <button onclick="FCT.statsTab='tipos';render()" style="flex:1;padding:8px;background:${FCT.statsTab==="tipos"?"rgba(99,102,241,.15)":"#1e293b"};border:1px solid ${FCT.statsTab==="tipos"?"rgba(99,102,241,.5)":"#1e293b"};border-radius:10px;color:${FCT.statsTab==="tipos"?"#818cf8":"#64748b"};font-size:12px;font-weight:${FCT.statsTab==="tipos"?"700":"400"};cursor:pointer">Por tipo cognitivo</button>
+    </div>`;
+
+    if(!rows.length){
+      h+=`<div style="text-align:center;padding:36px 20px;color:#475569"><div style="font-size:34px;margin-bottom:10px">📊</div><div style="font-size:13px">Etiqueta tus tarjetas para ver el diagnóstico</div></div>`;
+    } else {
+      h+=`<div style="font-size:10px;color:#64748b;font-weight:700;letter-spacing:.06em;margin-bottom:9px">RETENCIÓN Y DIFICULTAD${FCT.statsTab==="areas"?" — toca para estudiar solo ese tema":""}</div>`;
+      rows.forEach(r=>{
+        const col=FCT.statsTab==="areas"?areaColor(r.key):"#818cf8";
+        const retCol=r.ret===null?"#475569":r.ret>=85?"#34d399":r.ret>=70?"#fcd34d":"#f87171";
+        const efCol=r.ef>=2.4?"#34d399":r.ef>=2.0?"#818cf8":"#fb923c";
+        const click=FCT.statsTab==="areas"?`onclick="FCT.filterArea='${r.key.replace(/'/g,"")}';FCT.filterTipo=null;FCT.order=null;FCT.cardIdx=0;FCT.view='review';render()" style="cursor:pointer"`:"";
+        h+=`<div ${click} style="background:#1e293b;border:1px solid #334155;border-left:3px solid ${col};border-radius:10px;padding:11px 13px;margin-bottom:8px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:7px">
+            <div style="font-size:13px;font-weight:700;color:#e2e8f0">${esc(r.key)}</div>
+            <div style="font-size:10px;color:#64748b;white-space:nowrap">${r.n} tarjeta${r.n>1?"s":""}${r.leeches?` · <span style="color:#f87171">${r.leeches}🩸</span>`:""}</div>
+          </div>
+          <div style="display:flex;gap:14px;align-items:center">
+            <div><span style="font-size:9px;color:#64748b">Retención </span><span style="font-size:13px;font-weight:800;color:${retCol}">${r.ret===null?"—":r.ret+"%"}</span></div>
+            <div><span style="font-size:9px;color:#64748b">EF prom </span><span style="font-size:13px;font-weight:800;color:${efCol}">${r.ef||"—"}</span></div>
+            <div style="flex:1;height:5px;background:#0f172a;border-radius:99px;overflow:hidden"><div style="width:${r.ret??0}%;height:100%;background:${retCol};border-radius:99px"></div></div>
+          </div>
+        </div>`;
+      });
+      h+=`<div style="background:rgba(99,102,241,.05);border:1px solid rgba(99,102,241,.15);border-radius:12px;padding:12px;margin-top:6px">
+        <div style="font-size:11px;color:#818cf8;font-weight:700;margin-bottom:6px">💡 Cómo leer esto</div>
+        <div style="font-size:11px;color:#94a3b8;line-height:1.55">
+          <b>Retención</b> = % de repasos acertados. Bajo 70% indica material mal formulado o base conceptual débil.<br>
+          <b>EF</b> = facilidad promedio. Bajo 2.0 significa que ese tema te cuesta consistentemente — vale la pena volver a la fuente, no repetir tarjetas.<br>
+          Si un <b>tipo cognitivo</b> (ej. Farmacología) está bajo en todas las áreas, el problema es transversal, no del tema.
+        </div>
+      </div>`;
+    }
+    if(susp.length) h+=`<div style="text-align:center;margin-top:12px"><button onclick="if(confirm('¿Reactivar ${susp.length} tarjeta(s) suspendida(s)?')){S.fcards.forEach(c=>c.suspended=false);sl('ht_fc',S.fcards);FCT.order=null;render();rNav();}" style="background:none;border:none;color:#64748b;font-size:11px;cursor:pointer;text-decoration:underline">Reactivar ${susp.length} tarjeta${susp.length>1?"s":""} suspendida${susp.length>1?"s":""}</button></div>`;
+    vc.innerHTML=h;return;
+  }
 
   if(FCT.view==="create"){
     h+=`<div style="background:#0f172a;border:1px solid rgba(99,102,241,.3);border-radius:16px;padding:16px;margin-bottom:14px">
@@ -2687,7 +2968,11 @@ function rCards(vc){
       FCGEN.preview.forEach((c,i)=>{
         h+=`<div style="background:#0f172a;border:1px solid #1e293b;border-radius:14px;padding:14px;margin-bottom:10px">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:8px">
-            <div style="font-size:10px;color:#818cf8;font-weight:700;letter-spacing:.06em">TARJETA ${i+1}</div>
+            <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
+              <span style="font-size:10px;color:#818cf8;font-weight:700;letter-spacing:.06em">TARJETA ${i+1}</span>
+              ${c.area?`<span style="font-size:9px;background:${areaColor(c.area)}22;color:${areaColor(c.area)};border-radius:99px;padding:2px 7px;font-weight:700">${esc(c.area)}</span>`:""}
+              ${c.tipo?`<span style="font-size:9px;background:#33415555;color:#94a3b8;border-radius:99px;padding:2px 7px;font-weight:600">${esc(c.tipo)}</span>`:""}
+            </div>
             <button onclick="discardGenCard(${i})" style="background:none;border:none;color:#475569;font-size:14px;cursor:pointer;padding:0;line-height:1">✕</button>
           </div>
           <div style="font-size:13px;color:#e2e8f0;font-weight:600;line-height:1.5;margin-bottom:10px">${esc(c.front)}</div>
@@ -2705,6 +2990,16 @@ function rCards(vc){
   }
 
   if(FCT.view==="review"){
+    if(FCT.filterArea||FCT.filterTipo){
+      h+=`<div style="background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.3);border-radius:12px;padding:11px 13px;margin-bottom:12px;display:flex;align-items:center;gap:10px">
+        <span style="font-size:16px">⚠️</span>
+        <div style="flex:1">
+          <div style="font-size:12px;font-weight:700;color:#fcd34d">Modo remediación${FCT.filterArea?" · "+esc(FCT.filterArea):""}${FCT.filterTipo?" · "+esc(FCT.filterTipo):""}</div>
+          <div style="font-size:10px;color:#94a3b8;line-height:1.4">Estudiar por bloque reduce la retención a largo plazo. Úsalo solo para reforzar un tema puntual.</div>
+        </div>
+        <button onclick="FCT.filterArea=null;FCT.filterTipo=null;FCT.order=null;FCT.cardIdx=0;render()" style="background:#1e293b;border:1px solid #334155;border-radius:8px;color:#94a3b8;font-size:11px;padding:6px 10px;cursor:pointer;white-space:nowrap">Salir</button>
+      </div>`;
+    }
     if(due.length===0){
       h+=`<div class="empty-state">
         <div class="empty-icon">🎉</div>
@@ -3624,7 +3919,7 @@ function tmrPhaseComplete(){
     TMR.sessions.push(session);
     const dk=tk();if(!S.slog[dk])S.slog[dk]={};if(!S.slog[dk].sessions)S.slog[dk].sessions=[];
     S.slog[dk].sessions.push(session);if(TMR.sessionType)S.slog[dk].type=TMR.sessionType;sl("ht_slog",S.slog);
-    if(!S.logs[dk])S.logs[dk]={};S.logs[dk]["estud"]=true;sl("ht_logs",S.logs);
+    autoMark("study","estud");
     TMR.screen="post";TMR.postConf=0;TMR.postNote="";TMR.aiQuestions=[];render();
   }else{
     TMR.phase="work";TMR.elapsed=0;TMR.target=TMR.mode==="clinical"?CLIN_WORK:POMO_WORK;TMR.screen="setup";render();
@@ -4497,6 +4792,7 @@ function rcAddMeal(){
   const entry={id:Date.now(),n,k:Math.round(k),p:Math.round(p*10)/10,c:Math.round(c*10)/10,g:Math.round(g*10)/10};
   const foods=rcLoad(rcKey(RC.date))||[];
   rcSave(rcKey(RC.date),[...foods,entry]);
+  if(RC.date===rcTk()) autoMark("meals");
   // Guardar en frecuentes si el checkbox está activo
   const saveIt=document.getElementById("rc-meal-save")?.checked;
   if(saveIt){
@@ -4515,6 +4811,7 @@ function rcQuickMeal(i){
   const entry={id:Date.now(),n:m.n,k:m.k,p:m.p,c:m.c,g:m.g};
   const foods=rcLoad(rcKey(RC.date))||[];
   rcSave(rcKey(RC.date),[...foods,entry]);
+  if(RC.date===rcTk()) autoMark("meals");
   render();
 }
 function rcDelSavedMeal(i){
@@ -4529,6 +4826,7 @@ function rcAdd(id){
   const entry={id:Date.now(),n:al.n,k:Math.round(al.k*cant),p:Math.round(al.p*cant*10)/10,c:Math.round(al.c*cant*10)/10,g:Math.round(al.g*cant*10)/10};
   const foods=rcLoad(rcKey(RC.date))||[];
   rcSave(rcKey(RC.date),[...foods,entry]);
+  if(RC.date===rcTk()) autoMark("meals");
   RC.cantInput={};RC.query="";render();
 }
 function rcDel(id,date){
@@ -4667,13 +4965,7 @@ function rcGymEnd(){
   rcSave("rc_gym_rest_state",null);
   if(RC_GYM_TIMER){clearInterval(RC_GYM_TIMER);RC_GYM_TIMER=null;}
   // Marcar hábito entrenamiento automáticamente
-  try{
-    const dk=today;
-    if(!S.logs[dk])S.logs[dk]={};
-    S.logs[dk]["tren-ppl"]=true;
-    S.logs[dk]["c1780371787867"]=true;
-    sl("ht_logs",S.logs);
-  }catch(e){}
+  autoMark("workout","c1780371787867");
   RC.gymView="selector";
   render();
 }
@@ -4691,6 +4983,7 @@ function rcGymAddManual(type,fecha){
   hist.push({id:"gym_"+Date.now(),fecha,type,ejs:0,series:0,exercises:{},manual:true});
   hist.sort((a,b)=>a.fecha.localeCompare(b.fecha));
   rcSave("rc_gym_hist",hist.slice(-60));
+  if(fecha===rcTk()) autoMark("workout","c1780371787867");
   render();
 }
 // Reanudar timer si estaba activo al volver
