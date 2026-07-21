@@ -1389,6 +1389,66 @@ const AREA_COLORS={
   "Finanzas":"#4ade80","Tecnología":"#60a5fa","Desarrollo personal":"#f472b6","Otros":"#475569"
 };
 function areaColor(a){return AREA_COLORS[a]||"#475569";}
+/* ── CAPA DE IA ────────────────────────────────────────────────────────────
+   Fuera de Claude.ai se requiere clave propia (console.anthropic.com).
+   La clave vive solo en este dispositivo y NO se sincroniza a la nube.   */
+function aiKey(){try{return localStorage.getItem("ht_aikey")||"";}catch(e){return "";}}
+function aiHasKey(){return !!aiKey();}
+function aiSetKey(){
+  const cur=aiKey();
+  const k=prompt("Clave de API de Anthropic\n\n1. Entra a console.anthropic.com\n2. API Keys → Create Key\n3. Pégala aquí\n\nSe guarda solo en este dispositivo y no se sincroniza.\n\n(Deja vacío y acepta para borrarla)",cur);
+  if(k===null) return false;
+  const v=k.trim();
+  try{
+    if(v) localStorage.setItem("ht_aikey",v);
+    else localStorage.removeItem("ht_aikey");
+  }catch(e){}
+  render();
+  return !!v;
+}
+async function aiCall(prompt,maxTokens){
+  const key=aiKey();
+  const headers={"Content-Type":"application/json"};
+  if(key){
+    headers["x-api-key"]=key;
+    headers["anthropic-version"]="2023-06-01";
+    headers["anthropic-dangerous-direct-browser-access"]="true";
+  }
+  let res;
+  try{
+    res=await fetch("https://api.anthropic.com/v1/messages",{
+      method:"POST",headers,
+      body:JSON.stringify({model:"claude-sonnet-4-6",max_tokens:maxTokens||1000,messages:[{role:"user",content:prompt}]})
+    });
+  }catch(e){
+    throw new Error(key?"Sin conexión con la API.":"Falta configurar tu clave de API para usar las funciones de IA.");
+  }
+  if(!res.ok){
+    if(res.status===401) throw new Error("Clave de API inválida o ausente. Configúrala de nuevo.");
+    if(res.status===429) throw new Error("Límite de peticiones alcanzado. Espera un momento.");
+    if(res.status===400) throw new Error("Petición rechazada por la API (400).");
+    throw new Error("Error de la API ("+res.status+").");
+  }
+  const data=await res.json();
+  return data.content?.find(b=>b.type==="text")?.text||"";
+}
+function aiParseJSON(raw){
+  let t=(raw||"").replace(/```json|```/g,"").trim();
+  const s=t.search(/[\[{]/);
+  if(s>0) t=t.slice(s);
+  const lastB=Math.max(t.lastIndexOf("]"),t.lastIndexOf("}"));
+  if(lastB>=0) t=t.slice(0,lastB+1);
+  return JSON.parse(t);
+}
+function toast(msg,color){
+  try{
+    const t=document.createElement("div");
+    t.style.cssText="position:fixed;bottom:calc(80px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:#0f172a;border:1px solid "+(color||"#334155")+";color:"+(color||"#cbd5e1")+";padding:10px 18px;border-radius:12px;font-size:13px;font-weight:600;z-index:999;box-shadow:0 4px 20px rgba(0,0,0,.5);max-width:88vw;text-align:center;line-height:1.4";
+    t.textContent=msg;
+    document.body.appendChild(t);
+    setTimeout(()=>t.remove(),4200);
+  }catch(e){}
+}
 const AREAS_LIST=TAG_AREAS.join(", ");
 const TIPOS_LIST=TAG_TIPOS.join(", ");
 const LEECH_THRESHOLD=5;
@@ -1567,11 +1627,8 @@ ETIQUETADO OBLIGATORIO:
 Responde ÚNICAMENTE con JSON válido, sin markdown ni preámbulo:
 {"front":"pregunta que active recuperación esforzada pero alcanzable","back":"respuesta precisa con el porqué clave. Máximo 3 líneas.","area":"...","tipo":"..."}`;
   try{
-    const res=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-6",max_tokens:300,messages:[{role:"user",content:pr}]})});
-    const data=await res.json();
-    const txt=data.content?.find(b=>b.type==="text")?.text||"{}";
-    const clean=txt.replace(/```json|```/g,"").trim();
-    const parsed=JSON.parse(clean);
+    const txt=await aiCall(pr,400);
+    const parsed=aiParseJSON(txt);
     card.front=parsed.front||card.text;
     card.back=parsed.back||"Revisa el aprendizaje original.";
     if(parsed.area||parsed.tipo) card.tags={area:parsed.area||null,tipo:parsed.tipo||null};
@@ -1587,9 +1644,11 @@ Responde ÚNICAMENTE con JSON válido, sin markdown ni preámbulo:
 const FCGEN={busy:false,preview:null,src:"",retag:null};
 async function retagAllCards(){
   const pend=S.fcards.filter(c=>!c.tags||!c.tags.area);
-  if(!pend.length){alert("Todas tus tarjetas ya están etiquetadas.");return;}
+  if(!pend.length){toast("Todas tus tarjetas ya están etiquetadas.");return;}
+  if(!aiHasKey()&&!aiSetKey()) return;
   if(!confirm(`Se etiquetarán ${pend.length} tarjeta(s) con IA.\n\nSe procesan en lotes de 15. Puede tardar un momento.`))return;
   FCGEN.retag={total:pend.length,done:0};render();
+  let okCount=0,errMsg=null;
   const BATCH=15;
   for(let i=0;i<pend.length;i+=BATCH){
     const lote=pend.slice(i,i+BATCH);
@@ -1605,25 +1664,31 @@ ${lista}
 Responde ÚNICAMENTE con JSON válido, array del mismo tamaño y en el mismo orden, sin markdown:
 [{"n":1,"area":"...","tipo":"..."}]`;
     try{
-      const res=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-6",max_tokens:2000,messages:[{role:"user",content:pr}]})});
-      const data=await res.json();
-      const raw=data.content?.find(b=>b.type==="text")?.text||"[]";
-      const arr=JSON.parse(raw.replace(/```json|```/g,"").trim());
+      const raw=await aiCall(pr,2000);
+      const arr=aiParseJSON(raw);
+      let n=0;
       arr.forEach(it=>{
         const c=lote[(it.n||0)-1];
-        if(c&&(it.area||it.tipo)) c.tags={area:it.area||null,tipo:it.tipo||null};
+        if(c&&(it.area||it.tipo)){c.tags={area:it.area||null,tipo:it.tipo||null};n++;}
       });
+      okCount+=n;
       sl("ht_fc",S.fcards);
-    }catch(e){/* continúa con el siguiente lote */}
+    }catch(e){
+      errMsg=e.message||"Error desconocido";
+      FCGEN.retag=null;render();
+      toast("No se pudo etiquetar: "+errMsg,"#ef4444");
+      return;
+    }
     FCGEN.retag.done=Math.min(pend.length,i+BATCH);render();
   }
   FCGEN.retag=null;FCT.order=null;render();
-  try{toast("✓ Etiquetado completado");}catch(e){}
+  toast(okCount?`✓ ${okCount} tarjeta${okCount>1?"s":""} etiquetada${okCount>1?"s":""}`:"No se etiquetó ninguna tarjeta","#22c55e");
 }
 async function genMultiCards(){
   const txt=document.getElementById("fc-multi-text")?.value?.trim();
   if(!txt){alert("Escribe el aprendizaje o tema del que quieres generar tarjetas");return;}
   if(FCGEN.busy)return;
+  if(!aiHasKey()&&!aiSetKey()) return;
   FCGEN.busy=true;FCGEN.src=txt;FCGEN.preview=null;render();
   const pr=`Eres un experto en diseño de flashcards médicas basadas en ciencia cognitiva, creando material para un médico colombiano que prepara residencia.
 
@@ -1651,16 +1716,13 @@ Texto del aprendizaje:
 Responde ÚNICAMENTE con JSON válido, array, sin markdown ni preámbulo:
 [{"front":"pregunta","back":"respuesta precisa, máximo 3 líneas","area":"...","tipo":"..."}]`;
   try{
-    const res=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-6",max_tokens:1500,messages:[{role:"user",content:pr}]})});
-    const data=await res.json();
-    const raw=data.content?.find(b=>b.type==="text")?.text||"[]";
-    const clean=raw.replace(/```json|```/g,"").trim();
-    const arr=JSON.parse(clean);
+    const raw=await aiCall(pr,1500);
+    const arr=aiParseJSON(raw);
     FCGEN.preview=Array.isArray(arr)?arr.filter(c=>c.front&&c.back):[];
-    if(!FCGEN.preview.length) throw new Error("vacío");
+    if(!FCGEN.preview.length) throw new Error("La IA no devolvió tarjetas válidas.");
   }catch(e){
     FCGEN.preview=null;
-    alert("No se pudieron generar las tarjetas. Verifica tu conexión e inténtalo de nuevo.");
+    toast(e.message||"No se pudieron generar las tarjetas.","#ef4444");
   }
   FCGEN.busy=false;render();
 }
@@ -2326,7 +2388,7 @@ async function genS(){
   const pr=`Eres un coach personal y mentor académico. Usuario: Sebastián, médico interno colombiano (rotando en pediatría, próximamente OBGYN y UCI), valores de excelencia, consciencia y constancia.\n\nEntradas del diario (${wd[0]} al ${wd[6]}):\n\n${lines.length?lines.join("\n\n"):"Sin entradas esta semana."}\n\nDatos de la semana:\n- Promedio hábitos: ${avg}%\n- Racha actual: ${streak} días\n- Días difíciles/guardia: ${guardDaysThisWeek}\n- Energía promedio: ${avgEnergy}/5\n- Entrenamientos: ${pplThisWeek.join(", ")||"ninguno registrado"}\n- ${sun?"Semana completa":"Semana parcial"}\n\nGenera un resumen semanal en español con:\n1. **Logros y momentos destacados** (máx 4 puntos concretos)\n2. **Patrones de aprendizaje** (ideas recurrentes)\n3. **Fortalezas demostradas**\n4. **Un reto específico para la próxima semana**\n5. **Frase de cierre** (conectada con sus valores y contexto médico)\n\nSé directo, cálido, específico. Menciona datos concretos.
 ${wrevSection?`\nUsa las respuestas de la revisión semanal del usuario para personalizar el análisis de fortalezas y el reto específico.`:""}`;  
   try{
-    const r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-6",max_tokens:1000,messages:[{role:"user",content:pr}]})});
+    const __t=await aiCall(pr,1000);const r={ok:true,json:async()=>({content:[{type:"text",text:__t}]})};
     const data=await r.json(),text=data.content?.find(b=>b.type==="text")?.text||"No se pudo generar el resumen.";
     S.wsums[w]={text,generatedAt:today,partial:!sun};sl("ht_wsums",S.wsums);S.ss=true;
   }catch(e){alert("Error al conectar con Claude.");}
@@ -2886,6 +2948,7 @@ function rCards(vc){
         ${FCGEN.retag?`<div style="font-size:12px;color:#818cf8;font-weight:700;margin-bottom:8px">⟳ Etiquetando… ${FCGEN.retag.done}/${FCGEN.retag.total}</div>
         <div style="background:#1e293b;border-radius:99px;height:6px;overflow:hidden"><div style="width:${Math.round(FCGEN.retag.done/FCGEN.retag.total*100)}%;height:100%;background:#6366f1;transition:width .4s"></div></div>`
         :`<div style="font-size:12px;color:#cbd5e1;font-weight:600;margin-bottom:4px">${sinTag} tarjeta${sinTag>1?"s":""} sin etiquetar</div>
+        ${!aiHasKey()?`<div style="font-size:10px;color:#fcd34d;line-height:1.4;margin-bottom:6px">⚠️ Requiere clave de API — se te pedirá al continuar.</div>`:""}
         <div style="font-size:11px;color:#64748b;line-height:1.45;margin-bottom:10px">La IA las clasificará por área y tipo cognitivo para habilitar el diagnóstico.</div>
         <button onclick="retagAllCards()" style="width:100%;padding:10px;background:#6366f1;border:none;border-radius:10px;color:#fff;font-size:13px;font-weight:700;cursor:pointer">✨ Etiquetar con IA</button>`}
       </div>`;
@@ -2982,6 +3045,14 @@ function rCards(vc){
       h+=`<button onclick="acceptGenCards()" style="width:100%;padding:13px;background:#22c55e;border:none;border-radius:12px;color:#fff;font-size:15px;font-weight:700;cursor:pointer;margin-bottom:10px">✓ Agregar ${FCGEN.preview.length} tarjeta${FCGEN.preview.length>1?"s":""} al mazo</button>`;
     }
 
+    h+=`<div style="background:${aiHasKey()?"rgba(34,197,94,.06)":"rgba(245,158,11,.08)"};border:1px solid ${aiHasKey()?"rgba(34,197,94,.2)":"rgba(245,158,11,.3)"};border-radius:14px;padding:13px;margin-bottom:12px;display:flex;align-items:center;gap:11px">
+      <span style="font-size:17px">${aiHasKey()?"🔑":"⚠️"}</span>
+      <div style="flex:1">
+        <div style="font-size:12px;font-weight:700;color:${aiHasKey()?"#34d399":"#fcd34d"}">${aiHasKey()?"IA configurada":"IA sin configurar"}</div>
+        <div style="font-size:10px;color:#94a3b8;line-height:1.45">${aiHasKey()?"Clave guardada solo en este dispositivo.":"Necesitas una clave de console.anthropic.com para generar y etiquetar tarjetas."}</div>
+      </div>
+      <button onclick="aiSetKey()" style="background:#1e293b;border:1px solid #334155;border-radius:8px;color:#94a3b8;font-size:11px;padding:7px 11px;cursor:pointer;white-space:nowrap">${aiHasKey()?"Cambiar":"Configurar"}</button>
+    </div>`;
     h+=`<div style="background:rgba(99,102,241,.06);border:1px solid rgba(99,102,241,.15);border-radius:14px;padding:14px;margin-top:4px">
       <div style="font-size:11px;font-weight:700;color:#818cf8;margin-bottom:8px">💡 Cómo hacer buenas tarjetas</div>
       ${[["Un concepto por tarjeta","Si tu apunte tiene 5 ideas, deben ser 5 tarjetas. La IA ya lo hace por ti."],["Escribe con densidad","Entre más específico tu texto (dosis, criterios, mecanismos), mejores las tarjetas."],["Revisa la vista previa","Descarta las tarjetas triviales antes de agregarlas — la calidad del mazo importa más que el tamaño."],["Sé honesto al calificar","\"Bien\" solo si lo recuperaste sin esfuerzo excesivo. El algoritmo depende de tu honestidad."]].map(([t,d])=>`<div style="display:flex;gap:9px;margin-bottom:7px;align-items:flex-start"><span style="color:#6366f1;font-size:11px;margin-top:2px">▸</span><div><div style="font-size:12px;color:#cbd5e1;font-weight:600">${t}</div><div style="font-size:11px;color:#64748b;line-height:1.45">${d}</div></div></div>`).join("")}
@@ -3956,7 +4027,7 @@ Genera 3 preguntas de recuperación activa concisas sobre este tema. Deben activ
 
 Responde SOLO con JSON válido sin texto adicional: {"questions":["pregunta 1","pregunta 2","pregunta 3"]}`;
   try{
-    const res=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-6",max_tokens:300,messages:[{role:"user",content:pr}]})});
+    const __t=await aiCall(pr,300);const res={ok:true,json:async()=>({content:[{type:"text",text:__t}]})};
     const data=await res.json();
     const txt=data.content?.find(b=>b.type==="text")?.text||"{}";
     const parsed=JSON.parse(txt.replace(/```json|```/g,"").trim());
