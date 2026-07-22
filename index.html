@@ -4398,6 +4398,52 @@ function rcMKey(){return"rc_medidas";}
 function rcLoad(key){try{const v=localStorage.getItem(key);return v?JSON.parse(v):null;}catch{return null;}}
 function rcSave(key,val){try{localStorage.setItem(key,JSON.stringify(val));if(typeof syncMarkDirty==="function")syncMarkDirty();}catch{}}
 function rcTk(){return new Date().toISOString().split("T")[0];}
+function rcGoalKey(){return"rc_kcal_goal";}
+function rcKcalGoal(){const v=rcLoad(rcGoalKey());return(typeof v==="number"&&v>0)?v:1900;}
+function rcSetGoal(v){const n=parseInt(v);if(n>0){rcSave(rcGoalKey(),n);RC.editGoal=false;}render();}
+function rcWeekDates(dateStr){
+  const d=new Date(dateStr+"T00:00:00");
+  const day=d.getDay();
+  const diffToMonday=(day===0?-6:1-day);
+  const monday=new Date(d);monday.setDate(d.getDate()+diffToMonday);
+  const days=[];
+  for(let i=0;i<7;i++){const dt=new Date(monday);dt.setDate(monday.getDate()+i);days.push(dt.toISOString().split("T")[0]);}
+  return days;
+}
+function rcWeekTotals(dateStr){
+  const goal=rcKcalGoal();
+  const days=rcWeekDates(dateStr).map(dt=>{
+    const foods=rcLoad(rcKey(dt))||[];
+    return{date:dt,k:foods.reduce((a,f)=>a+f.k,0)};
+  });
+  return{days,sum:days.reduce((a,d)=>a+d.k,0),goal:goal*7};
+}
+function rcMotivationMsg(date,totals,goal){
+  const isToday=date===rcTk();
+  const msgs=[];
+  if(isToday){
+    const y=new Date(date+"T00:00:00");y.setDate(y.getDate()-1);
+    const yStr=y.toISOString().split("T")[0];
+    const yFoods=rcLoad(rcKey(yStr))||[];
+    if(yFoods.length){
+      const yTotal=yFoods.reduce((a,f)=>a+f.k,0);
+      if(yTotal>goal+50){
+        msgs.push({icon:"🎯",col:"#f59e0b",txt:`Ayer sumaste ${Math.round(yTotal)} kcal, ${Math.round(yTotal-goal)} por encima de tu objetivo. Hoy es buen momento para moderarte un poco — un día no arruina el progreso.`});
+      }else{
+        msgs.push({icon:"👏",col:"#22c55e",txt:`Ayer cumpliste tu objetivo (${Math.round(yTotal)} / ${goal} kcal). ¡Sigue con ese ritmo hoy!`});
+      }
+    }
+  }
+  const diff=totals.k-goal;
+  if(totals.k===0){
+    msgs.push({icon:"💪",col:"#6366f1",txt:`Objetivo${isToday?" de hoy":" de ese día"}: ${goal} kcal. ${isToday?"¡Vamos con todo!":"Aún no hay registros."}`});
+  }else if(diff<=0){
+    msgs.push({icon:"🔥",col:"#22c55e",txt:`Vas bien — ${isToday?"te quedan":"quedaban"} ${Math.round(Math.abs(diff))} kcal disponibles${isToday?" hoy":" ese día"}.`});
+  }else{
+    msgs.push({icon:"⚠️",col:"#ef4444",txt:`${isToday?"Te pasaste":"Se superó el objetivo"} por ${Math.round(diff)} kcal${isToday?" hoy":""}. ${isToday?"Tranquilo, modérate mañana — lo que importa es el promedio semanal.":""}`});
+  }
+  return msgs;
+}
 let RC={view:"tracker",date:rcTk(),query:"",cantInput:{}};
 
 function rRecomp(vc){
@@ -4418,17 +4464,71 @@ function rRecomp(vc){
     // Selector de fecha
     h+=`<input type="date" value="${date}" onchange="rcSetDate(this.value)" style="width:100%;padding:9px 12px;background:#1e293b;border:1px solid #334155;border-radius:10px;color:#e2e8f0;font-size:13px;margin-bottom:12px;box-sizing:border-box">`;
     // Resumen
-    const kcalCol=totals.k>RC_META.kcal?"#ef4444":totals.k>RC_META.kcal*0.8?"#22c55e":"#6366f1";
+    const kcalGoal=rcKcalGoal();
+    const kcalPct=pct(totals.k,kcalGoal);
+    const kcalCol=totals.k>kcalGoal?"#ef4444":totals.k>kcalGoal*0.8?"#22c55e":"#6366f1";
+    const remain=Math.round(kcalGoal-totals.k);
     h+=`<div style="background:#1e293b;border:1px solid #334155;border-radius:14px;padding:16px;margin-bottom:14px">
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px">
-        <div><div style="font-size:10px;color:#64748b;margin-bottom:3px;letter-spacing:.05em">CALORÍAS DEL DÍA</div>
-        <div style="font-size:32px;font-weight:900;letter-spacing:-1px;color:#fff">${Math.round(totals.k)}<span style="font-size:14px;color:#64748b;font-weight:400"> / ${RC_META.kcal}</span></div></div>
-        <div style="width:52px;height:52px;border-radius:50%;border:3px solid ${kcalCol};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:${kcalCol};flex-shrink:0">${pct(totals.k,RC_META.kcal)}%</div>
-      </div>
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px">
+        <div style="flex:1"><div style="font-size:10px;color:#64748b;margin-bottom:3px;letter-spacing:.05em;display:flex;align-items:center;gap:8px">CALORÍAS DEL DÍA
+          <button onclick="RC.editGoal=!RC.editGoal;render()" style="background:none;border:none;color:#6366f1;font-size:10px;cursor:pointer;font-weight:600;padding:0">${RC.editGoal?"cerrar":"⚙ objetivo"}</button></div>
+        <div style="font-size:32px;font-weight:900;letter-spacing:-1px;color:#fff">${Math.round(totals.k)}<span style="font-size:14px;color:#64748b;font-weight:400"> / ${kcalGoal}</span></div></div>
+        <div style="width:52px;height:52px;border-radius:50%;border:3px solid ${kcalCol};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:${kcalCol};flex-shrink:0">${kcalPct}%</div>
+      </div>`;
+    if(RC.editGoal){
+      h+=`<div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+        <input type="number" min="800" step="50" id="rc-kcal-goal" value="${kcalGoal}" style="flex:1;padding:9px 12px;background:#0f172a;border:1px solid #6366f1;border-radius:9px;color:#e2e8f0;font-size:14px;font-weight:700;box-sizing:border-box;text-align:center">
+        <button onclick="rcSetGoal(document.getElementById('rc-kcal-goal').value)" style="padding:9px 16px;background:#6366f1;border:none;border-radius:9px;color:#fff;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap">Guardar</button>
+      </div>`;
+    }
+    // Barra de progreso de calorías
+    const barCol=totals.k>kcalGoal?"#ef4444":kcalCol;
+    h+=`<div style="margin-bottom:6px"><div style="background:#0f172a;border-radius:99px;height:9px;overflow:hidden"><div style="width:${Math.min(100,kcalPct)}%;height:100%;background:${barCol};border-radius:99px;transition:width .4s"></div></div></div>
+      <div style="font-size:11px;color:${remain>=0?"#64748b":"#ef4444"};margin-bottom:14px">${remain>=0?`Te quedan <b style="color:#e2e8f0">${remain}</b> kcal para tu objetivo`:`Te pasaste por <b>${Math.abs(remain)}</b> kcal`}</div>
       ${bar(totals.p,RC_META.p,"#818cf8","Proteína")}
       ${bar(totals.c,RC_META.c,"#fb923c","Carbohidratos")}
       ${bar(totals.g,RC_META.g,"#facc15","Grasa")}
       ${totals.p>=RC_META.p?`<div style="margin-top:10px;background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.3);border-radius:8px;padding:8px 12px;font-size:12px;color:#22c55e">✓ Meta de proteína alcanzada</div>`:""}
+    </div>`;
+    // ── Mensajes de motivación ──
+    rcMotivationMsg(date,totals,kcalGoal).forEach(m=>{
+      h+=`<div style="background:${m.col}1a;border:1px solid ${m.col}44;border-radius:12px;padding:12px 14px;margin-bottom:14px;display:flex;gap:10px;align-items:flex-start">
+        <div style="font-size:18px;line-height:1.2;flex-shrink:0">${m.icon}</div>
+        <div style="font-size:12.5px;color:#e2e8f0;line-height:1.5">${m.txt}</div>
+      </div>`;
+    });
+    // ── Resumen semanal ──
+    const wk=rcWeekTotals(date);
+    const wkPct=pct(wk.sum,wk.goal);
+    const wkCol=wk.sum>wk.goal?"#ef4444":wk.sum>wk.goal*0.85?"#22c55e":"#6366f1";
+    const wkAvg=Math.round(wk.sum/7);
+    const dayLbls=["L","M","X","J","V","S","D"];
+    const maxDay=Math.max(kcalGoal*1.3,...wk.days.map(d=>d.k),1);
+    h+=`<div style="background:#1e293b;border:1px solid #334155;border-radius:14px;padding:16px;margin-bottom:14px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px">
+        <div style="font-size:10px;color:#64748b;letter-spacing:.05em">RECUENTO SEMANAL</div>
+        <div style="font-size:11px;color:#64748b">Promedio <b style="color:${wkCol}">${wkAvg}</b> kcal/día</div>
+      </div>
+      <div style="font-size:26px;font-weight:900;color:#fff;letter-spacing:-1px;margin-bottom:2px">${Math.round(wk.sum)}<span style="font-size:13px;color:#64748b;font-weight:400"> / ${wk.goal} kcal</span></div>
+      <div style="margin:8px 0 12px"><div style="background:#0f172a;border-radius:99px;height:8px;overflow:hidden"><div style="width:${Math.min(100,wkPct)}%;height:100%;background:${wkCol};border-radius:99px;transition:width .4s"></div></div></div>
+      <div style="display:flex;gap:5px;align-items:flex-end;height:56px">`;
+    wk.days.forEach((d,i)=>{
+      const isToday=d.date===rcTk();
+      const isSel=d.date===date;
+      const over=d.k>kcalGoal;
+      const bh=d.k>0?Math.max(6,Math.round(d.k/maxDay*44)):3;
+      const bc=d.k===0?"#334155":over?"#ef4444":"#6366f1";
+      h+=`<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer" onclick="rcSetDate('${d.date}')" title="${d.date}: ${Math.round(d.k)} kcal">
+        <div style="width:100%;background:${bc};border-radius:5px 5px 0 0;height:${bh}px;${isSel?"outline:2px solid #818cf8;outline-offset:1px":""}"></div>
+        <div style="font-size:10px;color:${isToday?"#818cf8":"#64748b"};font-weight:${isToday?"700":"400"}">${dayLbls[i]}</div>
+      </div>`;
+    });
+    h+=`</div>
+      <div style="font-size:11px;color:#64748b;margin-top:10px;line-height:1.5">${
+        wk.sum===0?"Registra tus comidas para ver tu progreso semanal.":
+        wk.sum<=wk.goal?`✓ Vas dentro de tu objetivo semanal. Te queda margen de <b style="color:#22c55e">${Math.round(wk.goal-wk.sum)}</b> kcal para la semana.`:
+        `Vas <b style="color:#ef4444">${Math.round(wk.sum-wk.goal)}</b> kcal por encima esta semana. Los próximos días modérate para equilibrar el promedio.`
+      }</div>
     </div>`;
     // ── Registro manual (método principal) ──
     h+=`<div style="background:#1e293b;border:1px solid rgba(99,102,241,.3);border-radius:14px;padding:14px;margin-bottom:14px">
